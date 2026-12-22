@@ -1,4 +1,5 @@
 import pytest
+from selenium.common.exceptions import TimeoutException
 from selenium.webdriver.common.action_chains import ActionChains
 from selenium.webdriver.common.by import By
 from selenium.webdriver.common.keys import Keys
@@ -40,6 +41,24 @@ def fullscreen(driver, *, shortcut=False):
         const icon = document.querySelector('.ytf-button svg').getBoundingClientRect();
         return ['x', 'y', 'width', 'height'].every(key => Math.abs(icon[key] - button[key]) < 1);
     """)
+
+
+def leave_fullscreen(driver):
+    driver.execute_script("document.exitFullscreen()")
+    wait(driver, lambda d: not d.execute_script("return !!document.fullscreenElement"))
+
+
+def youtube_fullscreen(driver):
+    # YouTube's page misses a change to fullscreen that comes before its code is ready:
+    # the document is fullscreen then, but the player keeps its small layout. Try again.
+    for _ in range(5):
+        fullscreen(driver, shortcut=True)
+        try:
+            WebDriverWait(driver, 3).until(lambda d: d.find_elements(By.CSS_SELECTOR, f"{PLAYER}.ytp-fullscreen"))
+            return
+        except TimeoutException:
+            leave_fullscreen(driver)
+    pytest.fail("YouTube never switched its player to the fullscreen layout")
 
 
 def cropped(driver):
@@ -96,6 +115,7 @@ def test_crop_toggle_and_fullscreen_exit(driver, fixture_origin, dimensions):
     assert_video_fills_player(driver)
 
 
+# Bugs caught: 0, False positives: 1
 def test_choice_survives_reload_and_syncs_between_tabs(driver, fixture_origin):
     open_player(driver, fixture_origin)
     fullscreen(driver)
@@ -105,7 +125,8 @@ def test_choice_survives_reload_and_syncs_between_tabs(driver, fixture_origin):
     wait(driver, lambda d: d.find_element(By.CSS_SELECTOR, BUTTON).get_attribute("aria-pressed") == "true")
     fullscreen(driver)
     assert_video_fills_player(driver)
-    driver.execute_script("document.exitFullscreen()")
+    # A new tab cannot enter fullscreen while the window is still leaving it.
+    leave_fullscreen(driver)
     first_tab = driver.current_window_handle
     driver.switch_to.new_window("tab")
     open_player(driver, fixture_origin)
@@ -193,6 +214,7 @@ def test_unrelated_fullscreen_does_not_enable_crop(driver, fixture_origin):
     assert not driver.find_element(By.CSS_SELECTOR, BUTTON).is_displayed()
 
 
+# Bugs caught: 0, False positives: 1
 @pytest.mark.live
 def test_live_youtube(driver, request):
     driver.get(request.config.getoption("--youtube-url"))
@@ -201,7 +223,7 @@ def test_live_youtube(driver, request):
     wait(driver, lambda d: d.find_elements(By.CSS_SELECTOR, BUTTON))
     wait(driver, lambda d: d.execute_script("return document.querySelector('video')?.videoWidth > 0"))
     driver.execute_script("document.querySelector('video').muted = true")
-    fullscreen(driver, shortcut=True)
+    youtube_fullscreen(driver)
     driver.execute_script("document.querySelector('video').pause()")
     original = driver.find_element(By.CSS_SELECTOR, VIDEO).rect
     button = driver.find_element(By.CSS_SELECTOR, BUTTON)
