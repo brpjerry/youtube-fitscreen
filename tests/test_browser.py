@@ -51,13 +51,15 @@ def leave_fullscreen(driver):
 def youtube_fullscreen(driver):
     # YouTube's page misses a change to fullscreen that comes before its code is ready:
     # the document is fullscreen then, but the player keeps its small layout. Try again.
-    for _ in range(5):
+    for attempt in range(5):
+        if attempt:
+            leave_fullscreen(driver)
         fullscreen(driver, shortcut=True)
         try:
             WebDriverWait(driver, 3).until(lambda d: d.find_elements(By.CSS_SELECTOR, f"{PLAYER}.ytp-fullscreen"))
             return
         except TimeoutException:
-            leave_fullscreen(driver)
+            pass
     pytest.fail("YouTube never switched its player to the fullscreen layout")
 
 
@@ -125,7 +127,7 @@ def test_choice_survives_reload_and_syncs_between_tabs(driver, fixture_origin):
     wait(driver, lambda d: d.find_element(By.CSS_SELECTOR, BUTTON).get_attribute("aria-pressed") == "true")
     fullscreen(driver)
     assert_video_fills_player(driver)
-    # A new tab cannot enter fullscreen while the window is still leaving it.
+    # A tab cannot enter fullscreen while the window is still leaving it for another one.
     leave_fullscreen(driver)
     first_tab = driver.current_window_handle
     driver.switch_to.new_window("tab")
@@ -134,6 +136,7 @@ def test_choice_survives_reload_and_syncs_between_tabs(driver, fixture_origin):
     assert_video_fills_player(driver)
     driver.find_element(By.CSS_SELECTOR, BUTTON).click()
     wait(driver, lambda d: not cropped(d))
+    leave_fullscreen(driver)
     driver.close()
     driver.switch_to.window(first_tab)
     wait(driver, lambda d: d.find_element(By.CSS_SELECTOR, BUTTON).get_attribute("aria-pressed") == "false")
@@ -168,8 +171,7 @@ def test_replaced_controls_video_and_player(driver, fixture_origin):
     assert_video_fills_player(driver)
     driver.find_element(By.CSS_SELECTOR, BUTTON).click()
     wait(driver, lambda d: not cropped(d))
-    driver.execute_script("document.exitFullscreen()")
-    wait(driver, lambda d: not d.execute_script("return !!document.fullscreenElement"))
+    leave_fullscreen(driver)
     driver.execute_script("""
         const old = document.querySelector('.html5-video-player');
         const replacement = old.cloneNode(true);
@@ -199,8 +201,7 @@ def test_unrelated_fullscreen_does_not_enable_crop(driver, fixture_origin):
     open_player(driver, fixture_origin)
     fullscreen(driver)
     driver.find_element(By.CSS_SELECTOR, BUTTON).click()
-    driver.execute_script("document.exitFullscreen()")
-    wait(driver, lambda d: not d.execute_script("return !!document.fullscreenElement"))
+    leave_fullscreen(driver)
     driver.execute_script("""
         const other = document.createElement('button');
         other.id = 'other';
